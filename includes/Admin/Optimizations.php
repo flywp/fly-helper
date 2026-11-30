@@ -72,7 +72,7 @@ class Optimizations {
                     ],
                     'oembed' => [
                         'label'       => __( 'Disable Embeds', 'flywp' ),
-                        'description' => __( 'Prevent others from embedding your site.', 'flywp' ),
+                        'description' => __( 'Remove the embed script and stop other sites from embedding your content.', 'flywp' ),
                     ],
                     'self_ping' => [
                         'label'       => __( 'Disable Self Pingbacks', 'flywp' ),
