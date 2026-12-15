@@ -45,7 +45,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( $_GET['_wpnonce'], 'fly-fastcgi-purge-cache' ) ) {
+        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'fly-fastcgi-purge-cache' ) ) {
             return;
         }
 
@@ -77,7 +77,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( ! wp_verify_nonce( $_POST['flywp-fastcgi-nonce'], 'flywp-fastcgi-nonce' ) ) {
+        if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['flywp-fastcgi-nonce'] ) ), 'flywp-fastcgi-nonce' ) ) {
             return;
         }
 
@@ -116,7 +116,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( $_GET['_wpnonce'], 'fly-fastcgi-toggle-cache' ) ) {
+        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'fly-fastcgi-toggle-cache' ) ) {
             return;
         }
 
@@ -125,7 +125,8 @@ class Fastcgi_Cache {
         }
 
         $valid_types = [ 'enable', 'disable' ];
-        $type        = isset( $_GET['type'] ) && in_array( $_GET['type'], $valid_types ) ? $_GET['type'] : 'enable';
+        $requested   = isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : '';
+        $type        = in_array( $requested, $valid_types, true ) ? $requested : 'enable';
 
         $settings            = flywp()->fastcgi->settings();
         $settings['enabled'] = $type === 'enable' ? true : false;

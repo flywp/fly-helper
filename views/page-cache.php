@@ -10,11 +10,13 @@ $cache_messages = [
     'fastcgi-disabled' => __( 'Page Caching has been disabled.', 'flywp' ),
 ];
 
-if ( isset( $_GET['fly-notice'] ) && isset( $cache_messages[ $_GET['fly-notice'] ] ) ) {
-    $notice = $cache_messages[ $_GET['fly-notice'] ];
+$fly_notice = isset( $_GET['fly-notice'] ) ? sanitize_key( wp_unslash( $_GET['fly-notice'] ) ) : '';
+
+if ( isset( $cache_messages[ $fly_notice ] ) ) {
+    $notice = $cache_messages[ $fly_notice ];
 }
 
-$notice_failed = isset( $_GET['fly-notice'] ) && 'fastcgi-purge-failed' === $_GET['fly-notice'];
+$notice_failed = 'fastcgi-purge-failed' === $fly_notice;
 ?>
 
 <div class="fw-bg-white fw-shadow fw-rounded fw-sm:rounded-lg fw-mb-6">
