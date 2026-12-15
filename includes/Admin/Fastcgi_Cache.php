@@ -56,12 +56,14 @@ class Fastcgi_Cache {
         $page_id = isset( $_GET['page_id'] ) ? absint( $_GET['page_id'] ) : 0;
 
         if ( $page_id ) {
-            flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ) );
+            $result = flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ) );
         } else {
-            flywp()->fastcgi->clear_cache();
+            $result = flywp()->fastcgi->clear_cache();
         }
 
-        wp_safe_redirect( admin_url( 'index.php?page=flywp&fly-notice=fastcgi-purged' ) );
+        $notice = is_wp_error( $result ) ? 'fastcgi-purge-failed' : 'fastcgi-purged';
+
+        wp_safe_redirect( admin_url( 'index.php?page=flywp&fly-notice=' . $notice ) );
         exit;
     }
 

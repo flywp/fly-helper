@@ -33,3 +33,29 @@ if ( ! function_exists( 'flywp' ) ) {
         return $GLOBALS['flywp_test_plugin'];
     }
 }
+
+if ( ! function_exists( 'add_action' ) ) {
+    function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_parse_url' ) ) {
+    function wp_parse_url( $url ) {
+        return parse_url( $url );
+    }
+}
+
+if ( ! class_exists( 'WP_Error' ) ) {
+    class WP_Error {
+        private $code;
+
+        public function __construct( $code = '', $message = '', $data = '' ) {
+            $this->code = $code;
+        }
+
+        public function get_error_code() {
+            return $this->code;
+        }
+    }
+}

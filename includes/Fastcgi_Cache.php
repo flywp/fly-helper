@@ -20,7 +20,26 @@ class Fastcgi_Cache {
      */
     const SETTINGS_KEY = 'flywp_fastcgi_cache';
 
-    public function __construct() {
+    /**
+     * Command that purges the cache for this site, or empty.
+     *
+     * Some servers keep the cache in a folder that PHP cannot write. There, the
+     * `FLYWP_CACHE_PURGE_COMMAND` constant names a command that purges it.
+     *
+     * @var string
+     */
+    private $purge_command;
+
+    /**
+     * @param string|null $purge_command Purge command. Null reads `FLYWP_CACHE_PURGE_COMMAND`.
+     */
+    public function __construct( $purge_command = null ) {
+        if ( null === $purge_command ) {
+            $purge_command = defined( 'FLYWP_CACHE_PURGE_COMMAND' ) ? (string) FLYWP_CACHE_PURGE_COMMAND : '';
+        }
+
+        $this->purge_command = $purge_command;
+
         add_action( 'save_post', [ $this, 'on_save_post' ], 10, 2 );
         add_action( 'delete_post', [ $this, 'wp_trash_post' ], 10, 2 );
         // add_action( 'edited_term', [ $this, 'purge_taxonomy_cache' ], 10, 2 );
@@ -82,10 +101,14 @@ class Fastcgi_Cache {
     /**
      * Purge all cache.
      *
-     * @return void
+     * @return true|WP_Error
      */
     public function clear_cache() {
         global $wp_filesystem;
+
+        if ( $this->purge_command ) {
+            return $this->run_purge_command( 'all' );
+        }
 
         if ( ! is_object( $wp_filesystem ) ) {
             require_once ABSPATH . '/wp-admin/includes/file.php';
@@ -115,10 +138,11 @@ class Fastcgi_Cache {
      *
      * @param string $url URL to purge
      *
-     * @return void
+     * @return true|WP_Error|void
      */
     public function purge_cache_by_url( $url ) {
         $parsed = wp_parse_url( $url );
+        $host   = isset( $parsed['host'] ) ? $parsed['host'] : '';
         $path   = isset( $parsed['path'] ) ? $parsed['path'] : '';
 
         // Ensure path ends with trailing slash
@@ -126,10 +150,14 @@ class Fastcgi_Cache {
             $path .= '/';
         }
 
+        if ( $this->purge_command ) {
+            return $this->run_purge_command( 'url ' . escapeshellarg( $host ) . ' ' . escapeshellarg( $path ) );
+        }
+
         // cache key format (without space): $protocal $method $host $path
         // because of nginx-proxy, all request will be http, so we don't need to check protocal
         // $method is always GET as we only cache GET request
-        $hash = md5( 'httpGET' . $parsed['host'] . $path );
+        $hash = md5( 'httpGET' . $host . $path );
 
         $cache_path = self::CACHE_PATH . '/' . substr( $hash, -1 ) . '/' . substr( $hash, -3, 2 ) . '/' . $hash;
 
@@ -184,6 +212,31 @@ class Fastcgi_Cache {
         if ( $this->get_setting( 'home_created' ) && $post->post_status === 'publish' ) {
             $this->purge_home_cache();
         }
+    }
+
+    /**
+     * Run the purge command with the given arguments.
+     *
+     * @param string $arguments Arguments, already escaped
+     *
+     * @return true|WP_Error
+     */
+    private function run_purge_command( $arguments ) {
+        if ( ! function_exists( 'exec' ) ) {
+            return new WP_Error( 'cache_purge_disabled', __( 'PHP cannot run the cache purge command.', 'flywp' ) );
+        }
+
+        $output = [];
+        $code   = 0;
+
+        // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec -- the server gives this command for the purge.
+        exec( $this->purge_command . ' ' . $arguments . ' 2>&1', $output, $code );
+
+        if ( 0 !== $code ) {
+            return new WP_Error( 'cache_purge_failed', __( 'The cache purge command failed.', 'flywp' ), implode( "\n", $output ) );
+        }
+
+        return true;
     }
 
     public function purge_taxonomy_cache( $term_id, $taxonomy ) {
