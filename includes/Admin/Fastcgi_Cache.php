@@ -45,7 +45,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( $_GET['_wpnonce'], 'fly-fastcgi-purge-cache' ) ) {
+        if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'fly-fastcgi-purge-cache' ) ) {
             return;
         }
 
@@ -56,12 +56,14 @@ class Fastcgi_Cache {
         $page_id = isset( $_GET['page_id'] ) ? absint( $_GET['page_id'] ) : 0;
 
         if ( $page_id ) {
-            flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ) );
+            $result = flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ) );
         } else {
-            flywp()->fastcgi->clear_cache();
+            $result = flywp()->fastcgi->clear_cache();
         }
 
-        wp_safe_redirect( admin_url( 'index.php?page=flywp&fly-notice=fastcgi-purged' ) );
+        $notice = is_wp_error( $result ) ? 'fastcgi-purge-failed' : 'fastcgi-purged';
+
+        wp_safe_redirect( admin_url( 'index.php?page=flywp&fly-notice=' . $notice ) );
         exit;
     }
 
@@ -75,7 +77,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( ! wp_verify_nonce( $_POST['flywp-fastcgi-nonce'], 'flywp-fastcgi-nonce' ) ) {
+        if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['flywp-fastcgi-nonce'] ) ), 'flywp-fastcgi-nonce' ) ) {
             return;
         }
 
@@ -114,7 +116,7 @@ class Fastcgi_Cache {
             return;
         }
 
-        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( $_GET['_wpnonce'], 'fly-fastcgi-toggle-cache' ) ) {
+        if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'fly-fastcgi-toggle-cache' ) ) {
             return;
         }
 
@@ -123,7 +125,8 @@ class Fastcgi_Cache {
         }
 
         $valid_types = [ 'enable', 'disable' ];
-        $type        = isset( $_GET['type'] ) && in_array( $_GET['type'], $valid_types ) ? $_GET['type'] : 'enable';
+        $requested   = isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : '';
+        $type        = in_array( $requested, $valid_types, true ) ? $requested : 'enable';
 
         $settings            = flywp()->fastcgi->settings();
         $settings['enabled'] = $type === 'enable' ? true : false;

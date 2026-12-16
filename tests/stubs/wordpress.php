@@ -33,3 +33,65 @@ if ( ! function_exists( 'flywp' ) ) {
         return $GLOBALS['flywp_test_plugin'];
     }
 }
+
+if ( ! function_exists( 'add_action' ) ) {
+    function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_parse_url' ) ) {
+    function wp_parse_url( $url ) {
+        return parse_url( $url );
+    }
+}
+
+if ( ! class_exists( 'WP_Error' ) ) {
+    class WP_Error {
+        private $code;
+
+        public function __construct( $code = '', $message = '', $data = '' ) {
+            $this->code = $code;
+        }
+
+        public function get_error_code() {
+            return $this->code;
+        }
+    }
+}
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+    function wp_verify_nonce( $nonce, $action = -1 ) {
+        return false;
+    }
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+    function current_user_can( $capability ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_unslash' ) ) {
+    function wp_unslash( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'sanitize_text_field' ) ) {
+    function sanitize_text_field( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '' ) {
+        throw new RuntimeException( 'refused' );
+    }
+}
+
+if ( ! function_exists( 'update_option' ) ) {
+    function update_option( $option, $value ) {
+        throw new RuntimeException( 'acted' );
+    }
+}
