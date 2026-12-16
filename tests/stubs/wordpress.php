@@ -59,3 +59,39 @@ if ( ! class_exists( 'WP_Error' ) ) {
         }
     }
 }
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+    function wp_verify_nonce( $nonce, $action = -1 ) {
+        return false;
+    }
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+    function current_user_can( $capability ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_unslash' ) ) {
+    function wp_unslash( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'sanitize_text_field' ) ) {
+    function sanitize_text_field( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '' ) {
+        throw new RuntimeException( 'refused' );
+    }
+}
+
+if ( ! function_exists( 'update_option' ) ) {
+    function update_option( $option, $value ) {
+        throw new RuntimeException( 'acted' );
+    }
+}

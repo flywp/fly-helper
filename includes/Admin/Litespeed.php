@@ -48,7 +48,7 @@ class Litespeed {
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        if ( isset( $_GET['_wpnonce'] ) && ! wp_verify_nonce( wp_unslash( $_GET['_wpnonce'] ), 'flywp-litespeed-nonce' ) ) {
+        if ( ! isset( $_GET['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'flywp-litespeed-nonce' ) ) {
             return;
         }
 
@@ -58,8 +58,8 @@ class Litespeed {
 
         $valid_types = [ 'enable', 'disable' ];
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-        $type        = isset( $_GET['type'] ) && in_array( wp_unslash( $_GET['type'] ), $valid_types, true ) ? wp_unslash( $_GET['type'] ) : 'enable';
+        $requested   = isset( $_GET['type'] ) ? sanitize_text_field( wp_unslash( $_GET['type'] ) ) : '';
+        $type        = in_array( $requested, $valid_types, true ) ? $requested : 'enable';
         $status      = $type === 'enable' ? '1' : '0';
         $notice      = $type === 'enable' ? 'lscache-enabled' : 'lscache-disabled';
 
