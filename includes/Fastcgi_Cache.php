@@ -21,31 +21,27 @@ class Fastcgi_Cache {
     const SETTINGS_KEY = 'flywp_fastcgi_cache';
 
     /**
-     * The purge helper of the server. It purges only the cache of the site that runs it.
+     * The cache folder that PHP can use here, or empty when it cannot.
      *
      * @var string
      */
-    const PURGE_COMMAND = 'sudo -n /usr/local/sbin/flywp-cache-purge';
+    private $cache_path;
 
     /**
-     * Command that purges the cache for this site, or empty.
+     * Pages to purge through FlyWP at the end of the request.
      *
-     * Some servers keep the cache in a folder that PHP cannot write. There,
-     * `FLYWP_CACHE_PURGE` is true and the plugin purges through the purge helper.
-     *
-     * @var string
+     * @var string[]
      */
-    private $purge_command;
+    private $pending_urls = [];
 
     /**
-     * @param string|null $purge_command Purge command. Null reads `FLYWP_CACHE_PURGE`.
+     * Some servers keep the cache where PHP cannot write. There, the plugin
+     * asks FlyWP to purge it.
+     *
+     * @param string|null $cache_path Cache folder. Null: `CACHE_PATH`.
      */
-    public function __construct( $purge_command = null ) {
-        if ( null === $purge_command ) {
-            $purge_command = defined( 'FLYWP_CACHE_PURGE' ) && true === FLYWP_CACHE_PURGE ? self::PURGE_COMMAND : '';
-        }
-
-        $this->purge_command = $purge_command;
+    public function __construct( $cache_path = null ) {
+        $this->cache_path = $this->usable_cache_path( null === $cache_path ? self::CACHE_PATH : $cache_path );
 
         add_action( 'save_post', [ $this, 'on_save_post' ], 10, 2 );
         add_action( 'delete_post', [ $this, 'wp_trash_post' ], 10, 2 );
@@ -113,8 +109,8 @@ class Fastcgi_Cache {
     public function clear_cache() {
         global $wp_filesystem;
 
-        if ( $this->purge_command ) {
-            return $this->run_purge_command( 'all' );
+        if ( '' === $this->cache_path ) {
+            return flywp()->flyapi->cache_purge( [ 'all' => true ], true );
         }
 
         if ( ! is_object( $wp_filesystem ) ) {
@@ -122,20 +118,20 @@ class Fastcgi_Cache {
             WP_Filesystem();
         }
 
-        if ( ! $wp_filesystem->exists( self::CACHE_PATH ) ) {
+        if ( ! $wp_filesystem->exists( $this->cache_path ) ) {
             return new WP_Error( 'cache_not_exists', __( 'Cache directory does not exist.', 'flywp' ) );
         }
 
-        if ( ! $wp_filesystem->is_dir( self::CACHE_PATH ) ) {
+        if ( ! $wp_filesystem->is_dir( $this->cache_path ) ) {
             return new WP_Error( 'cache_not_dir', __( 'Cache directory is not a directory.', 'flywp' ) );
         }
 
-        if ( ! $wp_filesystem->is_writable( self::CACHE_PATH ) ) {
+        if ( ! $wp_filesystem->is_writable( $this->cache_path ) ) {
             return new WP_Error( 'cache_not_writable', __( 'Cache directory is not writable.', 'flywp' ) );
         }
 
-        $wp_filesystem->rmdir( self::CACHE_PATH, true );
-        $wp_filesystem->mkdir( self::CACHE_PATH );
+        $wp_filesystem->rmdir( $this->cache_path, true );
+        $wp_filesystem->mkdir( $this->cache_path );
 
         return true;
     }
@@ -143,11 +139,27 @@ class Fastcgi_Cache {
     /**
      * Purge cache by URL.
      *
-     * @param string $url URL to purge
+     * @param string $url  URL to purge
+     * @param bool   $wait Wait for FlyWP to purge it (a button). Else, a post
+     *                     save, FlyWP gets all the pages of the request at once.
      *
      * @return true|WP_Error|void
      */
-    public function purge_cache_by_url( $url ) {
+    public function purge_cache_by_url( $url, $wait = false ) {
+        if ( '' === $this->cache_path ) {
+            if ( $wait ) {
+                return flywp()->flyapi->cache_purge( [ 'urls' => [ $url ] ], true );
+            }
+
+            if ( empty( $this->pending_urls ) ) {
+                add_action( 'shutdown', [ $this, 'send_pending_purge' ] );
+            }
+
+            $this->pending_urls[] = $url;
+
+            return true;
+        }
+
         $parsed = wp_parse_url( $url );
         $host   = isset( $parsed['host'] ) ? $parsed['host'] : '';
         $path   = isset( $parsed['path'] ) ? $parsed['path'] : '';
@@ -157,16 +169,12 @@ class Fastcgi_Cache {
             $path .= '/';
         }
 
-        if ( $this->purge_command ) {
-            return $this->run_purge_command( 'url ' . escapeshellarg( $host ) . ' ' . escapeshellarg( $path ) );
-        }
-
         // cache key format (without space): $protocal $method $host $path
         // because of nginx-proxy, all request will be http, so we don't need to check protocal
         // $method is always GET as we only cache GET request
         $hash = md5( 'httpGET' . $host . $path );
 
-        $cache_path = self::CACHE_PATH . '/' . substr( $hash, -1 ) . '/' . substr( $hash, -3, 2 ) . '/' . $hash;
+        $cache_path = $this->cache_path . '/' . substr( $hash, -1 ) . '/' . substr( $hash, -3, 2 ) . '/' . $hash;
 
         if ( file_exists( $cache_path ) ) {
             unlink( $cache_path );
@@ -222,28 +230,46 @@ class Fastcgi_Cache {
     }
 
     /**
-     * Run the purge command with the given arguments.
+     * Ask FlyWP once for all the pages of this request. FlyWP purges them
+     * later; the request does not wait for it.
      *
-     * @param string $arguments Arguments, already escaped
-     *
-     * @return true|WP_Error
+     * @return void
      */
-    private function run_purge_command( $arguments ) {
-        if ( ! function_exists( 'exec' ) ) {
-            return new WP_Error( 'cache_purge_disabled', __( 'PHP cannot run the cache purge command.', 'flywp' ) );
+    public function send_pending_purge() {
+        $urls               = array_slice( array_values( array_unique( $this->pending_urls ) ), 0, 20 );
+        $this->pending_urls = [];
+
+        if ( $urls ) {
+            flywp()->flyapi->cache_purge( [ 'urls' => $urls ], false );
+        }
+    }
+
+    /**
+     * The cache folder, when PHP may use it. A path outside `open_basedir` is
+     * not checked at all, so PHP gives no warning.
+     *
+     * @param string $path Cache folder
+     *
+     * @return string The folder, or empty
+     */
+    private function usable_cache_path( $path ) {
+        $allowed = (string) ini_get( 'open_basedir' );
+
+        if ( '' !== $allowed ) {
+            $inside = false;
+
+            foreach ( explode( PATH_SEPARATOR, $allowed ) as $base ) {
+                if ( '' !== $base && 0 === strpos( trailingslashit( $path ), trailingslashit( $base ) ) ) {
+                    $inside = true;
+                }
+            }
+
+            if ( ! $inside ) {
+                return '';
+            }
         }
 
-        $output = [];
-        $code   = 0;
-
-        // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_exec -- the server gives this command for the purge.
-        exec( $this->purge_command . ' ' . $arguments . ' 2>&1', $output, $code );
-
-        if ( 0 !== $code ) {
-            return new WP_Error( 'cache_purge_failed', __( 'The cache purge command failed.', 'flywp' ), implode( "\n", $output ) );
-        }
-
-        return true;
+        return is_dir( $path ) && wp_is_writable( $path ) ? $path : '';
     }
 
     public function purge_taxonomy_cache( $term_id, $taxonomy ) {

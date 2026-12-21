@@ -3,83 +3,105 @@
 namespace FlyWP\Tests;
 
 use FlyWP\Fastcgi_Cache;
+use FlyWP\FlyApi;
 use PHPUnit\Framework\TestCase;
 use WP_Error;
 
 require_once __DIR__ . '/stubs/wordpress.php';
 
 /**
- * A server can keep the page cache where PHP cannot write. There, the plugin purges through the
- * purge helper when FLYWP_CACHE_PURGE is true. A fake command records its arguments.
+ * A server can keep the page cache where PHP cannot write. There, the plugin
+ * asks FlyWP to purge it through the site API. Where PHP can use the cache
+ * folder, it deletes the files itself, as before.
  */
 class FastcgiCacheTest extends TestCase {
 
     private $dir;
 
     protected function setUp(): void {
-        $this->dir = sys_get_temp_dir() . '/flywp-purge-' . uniqid();
+        $this->dir = sys_get_temp_dir() . '/flywp-cache-' . uniqid();
         mkdir( $this->dir );
-        file_put_contents( $this->dir . '/purge', "#!/bin/sh\nprintf '%s\\n' \"\$@\" > " . escapeshellarg( $this->dir . '/args' ) . "\nexit \${PURGE_EXIT:-0}\n" );
-        chmod( $this->dir . '/purge', 0755 );
+
+        $GLOBALS['flywp_test_requests'] = [];
+        $GLOBALS['flywp_test_response'] = [ 'response' => [ 'code' => 200 ] ];
+        $GLOBALS['flywp_test_plugin']   = new class() {
+            public $flyapi;
+
+            public function __construct() {
+                $this->flyapi = new FlyApi();
+            }
+
+            public function get_key() {
+                return 'site_key_1_test';
+            }
+        };
     }
 
     protected function tearDown(): void {
-        putenv( 'PURGE_EXIT' );
-        array_map( 'unlink', glob( $this->dir . '/*' ) );
-        rmdir( $this->dir );
+        exec( 'rm -rf ' . escapeshellarg( $this->dir ) );
     }
 
-    public function test_it_purges_all_through_the_command() {
-        $cache = new Fastcgi_Cache( $this->dir . '/purge' );
+    public function test_where_php_can_use_the_cache_folder_it_deletes_the_page_itself() {
+        $hash = md5( 'httpGETshop.example.test/hello/' );
+        $page = $this->dir . '/' . substr( $hash, -1 ) . '/' . substr( $hash, -3, 2 ) . '/' . $hash;
+        mkdir( dirname( $page ), 0777, true );
+        file_put_contents( $page, 'cached' );
 
-        $this->assertTrue( $cache->clear_cache() );
-        $this->assertSame( "all\n", file_get_contents( $this->dir . '/args' ) );
+        ( new Fastcgi_Cache( $this->dir ) )->purge_cache_by_url( 'https://shop.example.test/hello/', true );
+
+        $this->assertFileDoesNotExist( $page );
+        $this->assertSame( [], $GLOBALS['flywp_test_requests'] );
     }
 
-    public function test_it_purges_one_url_through_the_command_with_quoted_arguments() {
-        $cache = new Fastcgi_Cache( $this->dir . '/purge' );
+    public function test_a_clear_cache_button_waits_for_flywp_to_purge_all() {
+        $result = ( new Fastcgi_Cache( $this->dir . '/missing' ) )->clear_cache();
 
-        $this->assertTrue( $cache->purge_cache_by_url( 'https://example.com/a page;id' ) );
-        $this->assertSame( "url\nexample.com\n/a page;id/\n", file_get_contents( $this->dir . '/args' ) );
+        $this->assertTrue( $result );
+        $this->assertCount( 1, $GLOBALS['flywp_test_requests'] );
+        $this->assertStringEndsWith( '/site-api/cache-purge', $GLOBALS['flywp_test_requests'][0]['url'] );
+        $this->assertTrue( $GLOBALS['flywp_test_requests'][0]['args']['blocking'] );
+        $this->assertSame( [ 'all' => true, 'wait' => true ], json_decode( $GLOBALS['flywp_test_requests'][0]['args']['body'], true ) );
     }
 
-    public function test_a_failed_command_is_an_error() {
-        putenv( 'PURGE_EXIT=1' );
+    public function test_a_purge_that_flywp_refuses_or_cannot_do_is_an_error() {
+        $GLOBALS['flywp_test_response'] = [ 'response' => [ 'code' => 502 ] ];
 
-        $result = ( new Fastcgi_Cache( $this->dir . '/purge' ) )->clear_cache();
+        $result = ( new Fastcgi_Cache( $this->dir . '/missing' ) )->purge_cache_by_url( 'https://shop.example.test/hello/', true );
 
         $this->assertInstanceOf( WP_Error::class, $result );
         $this->assertSame( 'cache_purge_failed', $result->get_error_code() );
     }
 
-    /**
-     * @runInSeparateProcess
-     * @preserveGlobalState disabled
-     */
-    public function test_the_flag_selects_the_purge_helper() {
-        define( 'FLYWP_CACHE_PURGE', true );
+    public function test_the_pages_of_a_post_save_go_to_flywp_in_one_request_that_does_not_wait() {
+        $cache = new Fastcgi_Cache( $this->dir . '/missing' );
 
-        $this->assertSame( Fastcgi_Cache::PURGE_COMMAND, $this->purge_command_of( new Fastcgi_Cache() ) );
+        $cache->purge_cache_by_url( 'https://shop.example.test/hello/' );
+        $cache->purge_cache_by_url( 'https://shop.example.test/' );
+        $cache->purge_cache_by_url( 'https://shop.example.test/hello/' );
+
+        $this->assertSame( [], $GLOBALS['flywp_test_requests'] );
+
+        $cache->send_pending_purge();
+
+        $this->assertCount( 1, $GLOBALS['flywp_test_requests'] );
+        $this->assertFalse( $GLOBALS['flywp_test_requests'][0]['args']['blocking'] );
+        $this->assertSame(
+            [ 'urls' => [ 'https://shop.example.test/hello/', 'https://shop.example.test/' ], 'wait' => false ],
+            json_decode( $GLOBALS['flywp_test_requests'][0]['args']['body'], true )
+        );
     }
 
     /**
      * @runInSeparateProcess
      * @preserveGlobalState disabled
      */
-    public function test_without_the_flag_it_has_no_purge_command() {
-        $this->assertSame( '', $this->purge_command_of( new Fastcgi_Cache() ) );
-    }
+    public function test_a_cache_folder_outside_open_basedir_goes_to_flywp_with_no_php_warning() {
+        ini_set( 'open_basedir', dirname( __DIR__ ) . PATH_SEPARATOR . sys_get_temp_dir() );
 
-    public function test_without_a_command_it_runs_nothing() {
-        ( new Fastcgi_Cache( '' ) )->purge_cache_by_url( 'https://example.com/' );
+        // failOnWarning: a check of the folder outside open_basedir would fail this test.
+        $result = ( new Fastcgi_Cache( '/var/run/nginx-cache' ) )->clear_cache();
 
-        $this->assertFileDoesNotExist( $this->dir . '/args' );
-    }
-
-    private function purge_command_of( Fastcgi_Cache $cache ) {
-        $property = new \ReflectionProperty( Fastcgi_Cache::class, 'purge_command' );
-        $property->setAccessible( true );
-
-        return $property->getValue( $cache );
+        $this->assertTrue( $result );
+        $this->assertCount( 1, $GLOBALS['flywp_test_requests'] );
     }
 }

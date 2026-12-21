@@ -95,3 +95,48 @@ if ( ! function_exists( 'update_option' ) ) {
         throw new RuntimeException( 'acted' );
     }
 }
+
+if ( ! function_exists( 'trailingslashit' ) ) {
+    function trailingslashit( $value ) {
+        return rtrim( $value, '/\\' ) . '/';
+    }
+}
+
+if ( ! function_exists( 'wp_is_writable' ) ) {
+    function wp_is_writable( $path ) {
+        return is_writable( $path );
+    }
+}
+
+if ( ! function_exists( 'wp_json_encode' ) ) {
+    function wp_json_encode( $data ) {
+        return json_encode( $data );
+    }
+}
+
+if ( ! function_exists( 'is_wp_error' ) ) {
+    function is_wp_error( $thing ) {
+        return $thing instanceof WP_Error;
+    }
+}
+
+// The tests set the answer and read the request in these globals.
+if ( ! function_exists( 'wp_remote_post' ) ) {
+    function wp_remote_post( $url, $args = [] ) {
+        $GLOBALS['flywp_test_requests'][] = [ 'url' => $url, 'args' => $args ];
+
+        return $GLOBALS['flywp_test_response'];
+    }
+}
+
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+    function wp_remote_retrieve_response_code( $response ) {
+        return is_array( $response ) ? $response['response']['code'] : '';
+    }
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+    function apply_filters( $hook, $value ) {
+        return $value;
+    }
+}

@@ -56,7 +56,7 @@ class Fastcgi_Cache {
         $page_id = isset( $_GET['page_id'] ) ? absint( $_GET['page_id'] ) : 0;
 
         if ( $page_id ) {
-            $result = flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ) );
+            $result = flywp()->fastcgi->purge_cache_by_url( get_permalink( $page_id ), true );
         } else {
             $result = flywp()->fastcgi->clear_cache();
         }
