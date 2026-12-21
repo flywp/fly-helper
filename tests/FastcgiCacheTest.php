@@ -10,7 +10,7 @@ require_once __DIR__ . '/stubs/wordpress.php';
 
 /**
  * A server can keep the page cache where PHP cannot write. There, the plugin purges through the
- * command in FLYWP_CACHE_PURGE_COMMAND. A fake command records its arguments.
+ * purge helper when FLYWP_CACHE_PURGE is true. A fake command records its arguments.
  */
 class FastcgiCacheTest extends TestCase {
 
@@ -52,9 +52,34 @@ class FastcgiCacheTest extends TestCase {
         $this->assertSame( 'cache_purge_failed', $result->get_error_code() );
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_the_flag_selects_the_purge_helper() {
+        define( 'FLYWP_CACHE_PURGE', true );
+
+        $this->assertSame( Fastcgi_Cache::PURGE_COMMAND, $this->purge_command_of( new Fastcgi_Cache() ) );
+    }
+
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function test_without_the_flag_it_has_no_purge_command() {
+        $this->assertSame( '', $this->purge_command_of( new Fastcgi_Cache() ) );
+    }
+
     public function test_without_a_command_it_runs_nothing() {
         ( new Fastcgi_Cache( '' ) )->purge_cache_by_url( 'https://example.com/' );
 
         $this->assertFileDoesNotExist( $this->dir . '/args' );
+    }
+
+    private function purge_command_of( Fastcgi_Cache $cache ) {
+        $property = new \ReflectionProperty( Fastcgi_Cache::class, 'purge_command' );
+        $property->setAccessible( true );
+
+        return $property->getValue( $cache );
     }
 }

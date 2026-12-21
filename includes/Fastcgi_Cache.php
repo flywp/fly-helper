@@ -21,21 +21,28 @@ class Fastcgi_Cache {
     const SETTINGS_KEY = 'flywp_fastcgi_cache';
 
     /**
+     * The purge helper of the server. It purges only the cache of the site that runs it.
+     *
+     * @var string
+     */
+    const PURGE_COMMAND = 'sudo -n /usr/local/sbin/flywp-cache-purge';
+
+    /**
      * Command that purges the cache for this site, or empty.
      *
-     * Some servers keep the cache in a folder that PHP cannot write. There, the
-     * `FLYWP_CACHE_PURGE_COMMAND` constant names a command that purges it.
+     * Some servers keep the cache in a folder that PHP cannot write. There,
+     * `FLYWP_CACHE_PURGE` is true and the plugin purges through the purge helper.
      *
      * @var string
      */
     private $purge_command;
 
     /**
-     * @param string|null $purge_command Purge command. Null reads `FLYWP_CACHE_PURGE_COMMAND`.
+     * @param string|null $purge_command Purge command. Null reads `FLYWP_CACHE_PURGE`.
      */
     public function __construct( $purge_command = null ) {
         if ( null === $purge_command ) {
-            $purge_command = defined( 'FLYWP_CACHE_PURGE_COMMAND' ) ? (string) FLYWP_CACHE_PURGE_COMMAND : '';
+            $purge_command = defined( 'FLYWP_CACHE_PURGE' ) && true === FLYWP_CACHE_PURGE ? self::PURGE_COMMAND : '';
         }
 
         $this->purge_command = $purge_command;
