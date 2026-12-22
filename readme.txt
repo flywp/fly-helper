@@ -4,7 +4,7 @@ Tags: OPcache, Optimize, cache, page cache, performance
 Requires at least: 5.0
 Tested up to: 7.1
 Requires PHP: 7.4 or higher
-Stable tag: 1.10.0
+Stable tag: 1.10.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -253,6 +253,12 @@ FlyWP is a product of weDevs. We have very popular products like Dokan Multivend
 1. FlyWP settings page.
 
 == Changelog ==
+
+= v1.10.1 (22 December, 2026) =
+
+ * **Fix:** "Clear Cache" and the automatic purge after a post update now also work on FlyWP servers where WordPress cannot delete the page cache files itself. If the cache cannot be cleared, the page now says so.
+ * **Fix:** Embeds are no longer turned off by default. Your saved settings do not change.
+ * **Security:** Stricter checks for the cache actions in the admin area. Updating is recommended.
 
 = v1.10.0 (18 November, 2026) =
 
