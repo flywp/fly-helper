@@ -5,13 +5,18 @@ $notice = '';
 $cache_messages = [
     'fastcgi-saved'    => __( 'Cache settings has been updated.', 'flywp' ),
     'fastcgi-purged'   => __( 'Cache has been cleared.', 'flywp' ),
+    'fastcgi-purge-failed' => __( 'The cache could not be cleared. Try again, or contact support.', 'flywp' ),
     'fastcgi-enabled'  => __( 'Page Caching has been enabled.', 'flywp' ),
     'fastcgi-disabled' => __( 'Page Caching has been disabled.', 'flywp' ),
 ];
 
-if ( isset( $_GET['fly-notice'] ) && isset( $cache_messages[ $_GET['fly-notice'] ] ) ) {
-    $notice = $cache_messages[ $_GET['fly-notice'] ];
+$fly_notice = isset( $_GET['fly-notice'] ) ? sanitize_key( wp_unslash( $_GET['fly-notice'] ) ) : '';
+
+if ( isset( $cache_messages[ $fly_notice ] ) ) {
+    $notice = $cache_messages[ $fly_notice ];
 }
+
+$notice_failed = 'fastcgi-purge-failed' === $fly_notice;
 ?>
 
 <div class="fw-bg-white fw-shadow fw-rounded fw-sm:rounded-lg fw-mb-6">
@@ -36,7 +41,7 @@ if ( isset( $_GET['fly-notice'] ) && isset( $cache_messages[ $_GET['fly-notice']
         </div>
 
         <?php if ( $notice ) { ?>
-            <div class="fw-bg-green-200 fw-text-green-800 fw-px-4 fw-py-1 fly-form-notice">
+            <div class="<?php echo $notice_failed ? 'fw-bg-red-200 fw-text-red-800' : 'fw-bg-green-200 fw-text-green-800'; ?> fw-px-4 fw-py-1 fly-form-notice">
                 <p><?php echo esc_html( $notice ); ?></p>
             </div>
         <?php } ?>

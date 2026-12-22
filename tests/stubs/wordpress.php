@@ -33,3 +33,110 @@ if ( ! function_exists( 'flywp' ) ) {
         return $GLOBALS['flywp_test_plugin'];
     }
 }
+
+if ( ! function_exists( 'add_action' ) ) {
+    function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_parse_url' ) ) {
+    function wp_parse_url( $url ) {
+        return parse_url( $url );
+    }
+}
+
+if ( ! class_exists( 'WP_Error' ) ) {
+    class WP_Error {
+        private $code;
+
+        public function __construct( $code = '', $message = '', $data = '' ) {
+            $this->code = $code;
+        }
+
+        public function get_error_code() {
+            return $this->code;
+        }
+    }
+}
+
+if ( ! function_exists( 'wp_verify_nonce' ) ) {
+    function wp_verify_nonce( $nonce, $action = -1 ) {
+        return false;
+    }
+}
+
+if ( ! function_exists( 'current_user_can' ) ) {
+    function current_user_can( $capability ) {
+        return true;
+    }
+}
+
+if ( ! function_exists( 'wp_unslash' ) ) {
+    function wp_unslash( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'sanitize_text_field' ) ) {
+    function sanitize_text_field( $value ) {
+        return $value;
+    }
+}
+
+if ( ! function_exists( 'wp_die' ) ) {
+    function wp_die( $message = '' ) {
+        throw new RuntimeException( 'refused' );
+    }
+}
+
+if ( ! function_exists( 'update_option' ) ) {
+    function update_option( $option, $value ) {
+        throw new RuntimeException( 'acted' );
+    }
+}
+
+if ( ! function_exists( 'trailingslashit' ) ) {
+    function trailingslashit( $value ) {
+        return rtrim( $value, '/\\' ) . '/';
+    }
+}
+
+if ( ! function_exists( 'wp_is_writable' ) ) {
+    function wp_is_writable( $path ) {
+        return is_writable( $path );
+    }
+}
+
+if ( ! function_exists( 'wp_json_encode' ) ) {
+    function wp_json_encode( $data ) {
+        return json_encode( $data );
+    }
+}
+
+if ( ! function_exists( 'is_wp_error' ) ) {
+    function is_wp_error( $thing ) {
+        return $thing instanceof WP_Error;
+    }
+}
+
+// The tests set the answer and read the request in these globals.
+if ( ! function_exists( 'wp_remote_post' ) ) {
+    function wp_remote_post( $url, $args = [] ) {
+        $GLOBALS['flywp_test_requests'][] = [ 'url' => $url, 'args' => $args ];
+
+        return $GLOBALS['flywp_test_response'];
+    }
+}
+
+if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
+    function wp_remote_retrieve_response_code( $response ) {
+        return is_array( $response ) ? $response['response']['code'] : '';
+    }
+}
+
+if ( ! function_exists( 'apply_filters' ) ) {
+    function apply_filters( $hook, $value ) {
+        return $value;
+    }
+}

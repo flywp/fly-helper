@@ -31,6 +31,40 @@ class FlyApi {
     }
 
     /**
+     * Ask FlyWP to purge the page cache: `all`, or some `urls` of this site.
+     *
+     * @param array $purge What to purge
+     * @param bool  $wait  Wait for the result (a button), or send and go on
+     *
+     * @return true|\WP_Error
+     */
+    public function cache_purge( $purge, $wait ) {
+        $response = wp_remote_post(
+            $this->get_endpoint() . '/cache-purge',
+            [
+                'headers'  => [
+                    'Authorization' => 'Bearer ' . flywp()->get_key(),
+                    'Content-Type'  => 'application/json',
+                    'Accept'        => 'application/json',
+                ],
+                'body'     => wp_json_encode( array_merge( $purge, [ 'wait' => $wait ] ) ),
+                'blocking' => $wait,
+                'timeout'  => $wait ? 30 : 5,
+            ]
+        );
+
+        if ( ! $wait ) {
+            return true;
+        }
+
+        if ( is_wp_error( $response ) || 200 !== wp_remote_retrieve_response_code( $response ) ) {
+            return new \WP_Error( 'cache_purge_failed', __( 'FlyWP could not clear the cache.', 'flywp' ) );
+        }
+
+        return true;
+    }
+
+    /**
      * Get the API endpoint.
      *
      * @return string
