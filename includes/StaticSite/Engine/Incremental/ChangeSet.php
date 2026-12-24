@@ -5,7 +5,7 @@ namespace FlyWP\StaticSite\Engine\Incremental;
 /**
  * The work of an incremental build.
  *
- * - full_reason = "global_change" or "large_list": the engine must run a full build.
+ * - full_reason = "global_change": the engine must run a full build.
  * - full_reason = null and urls and deleted_urls are empty: nothing changed.
  *
  * @since 1.8.0
@@ -13,7 +13,7 @@ namespace FlyWP\StaticSite\Engine\Incremental;
 class ChangeSet {
 
     /**
-     * Reason for a full build: "global_change", "large_list", "no_changes" or null.
+     * Reason for a full build: "global_change", "no_changes" or null.
      *
      * @var string|null
      */
@@ -21,16 +21,28 @@ class ChangeSet {
 
     /**
      * The change that made $full_reason, for the user: the reason of the first global change row
-     * ("activated_plugin", "option:blogname"), or the list that has too many pages.
+     * ("activated_plugin", "option:blogname").
      *
      * @since 1.10.0
      *
-     * @var array{reason:string, url?:string, pages?:int}|null
+     * @var array{reason:string}|null
      */
     public $full_cause = null;
 
     /**
-     * Absolute URLs to rebuild. All pages of each list in $lists are included.
+     * Why some pages of the copy can be old after this build, for the user:
+     *
+     * - "large_list": only the first pages of a long list are in $urls.
+     * - "plugin_update": a plugin or a translation was updated.
+     *
+     * @since 1.11.0
+     *
+     * @var string[]
+     */
+    public $outdated = [];
+
+    /**
+     * Absolute URLs to rebuild. The first ChangeSetBuilder::MAX_LIST_PAGES pages of each list in $lists are included.
      *
      * @var string[]
      */

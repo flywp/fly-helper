@@ -14,6 +14,7 @@ use FlyWP\StaticSite\Engine\Discovery\WpGateway;
  * - delete: the URL is gone.
  * - list: rebuild all pages of a list (object_type term, user, blog, archive or date). Written before a hard delete.
  * - global: the change can touch every page, so the next build is full.
+ * - notice: the change can touch other pages, but it does not make the next build full. The user gets a notice.
  *
  * Rules:
  *
@@ -37,7 +38,7 @@ class ChangeLog implements ChangeStore {
     const ENABLED_OPTION = 'flywp_static_enabled';
 
     /**
-     * A deleted term with more objects than this is a global change.
+     * A deleted term, or a term with a new link, with more objects than this is a global change.
      */
     const MAX_TERM_OBJECTS = 200;
 
@@ -51,7 +52,6 @@ class ChangeLog implements ChangeStore {
         'wp_delete_nav_menu',
         'activated_plugin',
         'deactivated_plugin',
-        'upgrader_process_complete',
     ];
 
     /**
@@ -87,6 +87,16 @@ class ChangeLog implements ChangeStore {
      * Block theme and reusable content post types. When published, they can show on every page.
      */
     const GLOBAL_POST_TYPES = [ 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_block' ];
+
+    /**
+     * Transient that stops a second message to FlyWP for some seconds.
+     */
+    const NOTIFIED_TRANSIENT = 'flywp_static_change_sent';
+
+    /**
+     * FlyWP adds a longer time to this, so a change in the pause is not lost.
+     */
+    const NOTIFY_PAUSE = 10;
 
     /**
      * Rows recorded in this request, to write each row one time only.
@@ -150,6 +160,7 @@ class ChangeLog implements ChangeStore {
         add_action( 'updated_option', [ $log, 'on_option' ] );
         add_action( 'added_option', [ $log, 'on_option' ] );
         add_action( 'deleted_option', [ $log, 'on_option' ] );
+        add_action( 'upgrader_process_complete', [ $log, 'on_upgrade' ], 10, 2 );
 
         foreach ( self::GLOBAL_HOOKS as $hook ) {
             add_action(
@@ -215,7 +226,7 @@ class ChangeLog implements ChangeStore {
     /**
      * Write one row. A url, delete or list row without a URL is not written.
      *
-     * @param string      $kind        url, delete, list or global.
+     * @param string      $kind        url, delete, list, global or notice.
      * @param string|null $object_type Object type.
      * @param int|null    $object_id   Object ID.
      * @param string|null $url         Absolute URL.
@@ -228,7 +239,7 @@ class ChangeLog implements ChangeStore {
             return $this->record( 'global', null, null, null, 'bulk_request' );
         }
 
-        if ( 'global' !== $kind && ( ! is_string( $url ) || '' === $url ) ) {
+        if ( ! in_array( $kind, [ 'global', 'notice' ], true ) && ( ! is_string( $url ) || '' === $url ) ) {
             return false;
         }
 
@@ -245,9 +256,69 @@ class ChangeLog implements ChangeStore {
             return false;
         }
 
+        // One message for each request, after all its changes are in the table.
+        if ( ! $this->recorded ) {
+            add_action( 'shutdown', [ $this, 'notify' ] );
+        }
+
         $this->recorded[ $key ] = true;
 
         return true;
+    }
+
+    /**
+     * WordPress, a theme, a plugin or a translation was installed or updated.
+     *
+     * - An update of a plugin or a translation occurs often and changes most pages not at all, so it is a notice.
+     * - An installation or a bulk update counts only when a plugin is active. WordPress can turn a plugin off before
+     *   a single update, so that one always counts.
+     * - Other plugins can run this hook with fewer arguments or with their own upgrader.
+     * - FlyWP updates this plugin at the start of a deploy. That is no change of the site.
+     *
+     * @since 1.11.0
+     *
+     * @param object|null $upgrader Upgrader.
+     * @param array|null  $extra    "type", "action", and "plugin" or "plugins" for an update.
+     *
+     * @return void
+     */
+    public function on_upgrade( $upgrader = null, $extra = null ) {
+        $type = $extra['type'] ?? '';
+
+        if ( ! in_array( $type, [ 'plugin', 'translation' ], true ) ) {
+            $this->record( 'global', null, null, null, 'upgrader_process_complete' );
+
+            return;
+        }
+
+        if ( 'plugin' === $type ) {
+            if ( isset( $extra['plugin'] ) ) {
+                $plugins = [ $extra['plugin'] ];
+            } else {
+                $installed = is_callable( [ $upgrader, 'plugin_info' ] ) ? [ $upgrader->plugin_info() ] : [];
+                $plugins   = array_filter( (array) ( $extra['plugins'] ?? $installed ), 'is_plugin_active' );
+            }
+
+            if ( ! array_diff( $plugins, [ FLYWP_PLUGIN_BASENAME ] ) ) {
+                return;
+            }
+        }
+
+        $this->record( 'notice', null, null, null, 'plugin_update' );
+    }
+
+    /**
+     * Tell FlyWP that the content changed. FlyWP starts a deploy after the wait time that the user set.
+     *
+     * @return void
+     */
+    public function notify() {
+        if ( get_transient( self::NOTIFIED_TRANSIENT ) ) {
+            return;
+        }
+
+        set_transient( self::NOTIFIED_TRANSIENT, 1, self::NOTIFY_PAUSE );
+        flywp()->flyapi->static_change();
     }
 
     /**
@@ -425,6 +496,13 @@ class ChangeLog implements ChangeStore {
         if ( null !== $old_link && $old_link !== $link ) {
             if ( $this->wp->term_has_children( $term_id, $taxonomy ) ) {
                 $this->record( 'global', null, null, null, 'parent_term_link_changed' );
+
+                return;
+            }
+
+            // The posts of the term link to it.
+            if ( ( $this->wp->term( $term_id )['count'] ?? 0 ) > self::MAX_TERM_OBJECTS ) {
+                $this->record( 'global', null, null, null, 'term_link_changed' );
 
                 return;
             }

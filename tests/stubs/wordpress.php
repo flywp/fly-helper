@@ -36,6 +36,22 @@ if ( ! function_exists( 'flywp' ) ) {
 
 if ( ! function_exists( 'add_action' ) ) {
     function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+        $GLOBALS['flywp_test_actions'][ $hook ][] = $callback;
+
+        return true;
+    }
+}
+
+if ( ! function_exists( 'get_transient' ) ) {
+    function get_transient( $name ) {
+        return $GLOBALS['flywp_test_transients'][ $name ] ?? false;
+    }
+}
+
+if ( ! function_exists( 'set_transient' ) ) {
+    function set_transient( $name, $value, $expiration = 0 ) {
+        $GLOBALS['flywp_test_transients'][ $name ] = $value;
+
         return true;
     }
 }
@@ -138,5 +154,17 @@ if ( ! function_exists( 'wp_remote_retrieve_response_code' ) ) {
 if ( ! function_exists( 'apply_filters' ) ) {
     function apply_filters( $hook, $value ) {
         return $value;
+    }
+}
+
+if ( ! function_exists( 'wp_slash' ) ) {
+    function wp_slash( $value ) {
+        return is_array( $value ) ? array_map( 'wp_slash', $value ) : addslashes( $value );
+    }
+}
+
+if ( ! function_exists( 'is_plugin_active' ) ) {
+    function is_plugin_active( $plugin ) {
+        return in_array( $plugin, $GLOBALS['flywp_test_active_plugins'] ?? [], true );
     }
 }

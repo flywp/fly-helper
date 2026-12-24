@@ -2,10 +2,13 @@
 
 namespace FlyWP\Tests\StaticSite\Engine\Incremental;
 
+use FlyWP\FlyApi;
 use FlyWP\StaticSite\Engine\Incremental\ChangeLog;
 use FlyWP\StaticSite\Engine\Incremental\ChangeSetBuilder;
 use FlyWP\Tests\StaticSite\Engine\Discovery\FakeWordPressGateway;
 use PHPUnit\Framework\TestCase;
+
+require_once dirname( __DIR__, 3 ) . '/stubs/wordpress.php';
 
 class ChangeLogTest extends TestCase {
 
@@ -30,6 +33,42 @@ class ChangeLogTest extends TestCase {
         $this->log   = new ChangeLog( $this->wp, $this->store );
         $this->wp->add_term( 10, 'category', 'news', 12 );
         $this->wp->add_term( 11, 'post_tag', 'php', 3 );
+
+        $GLOBALS['flywp_test_actions'] = [];
+    }
+
+    public function test_a_request_with_changes_tells_flywp_one_time_and_the_next_request_waits() {
+        $GLOBALS['flywp_test_requests']   = [];
+        $GLOBALS['flywp_test_response']   = [];
+        $GLOBALS['flywp_test_transients'] = [];
+        $GLOBALS['flywp_test_plugin']     = new class() {
+            public $flyapi;
+
+            public function __construct() {
+                $this->flyapi = new FlyApi();
+            }
+
+            public function get_key() {
+                return 'site_key_1_test';
+            }
+        };
+        $this->wp->add_post( 5, [ 'slug' => 'hello' ] );
+        $this->wp->add_post( 6, [ 'status' => 'draft' ] );
+
+        $this->log->on_save_post( 6, $this->post_object( 6, 'post-6', 'draft' ) );
+        $this->assertSame( [], $GLOBALS['flywp_test_actions'] );
+
+        $this->log->on_save_post( 5, $this->post_object( 5, 'hello' ) );
+        $this->log->record( 'global', null, null, null, 'switch_theme' );
+        $this->assertCount( 1, $GLOBALS['flywp_test_actions']['shutdown'] );
+
+        call_user_func( $GLOBALS['flywp_test_actions']['shutdown'][0] );
+        ( new ChangeLog( $this->wp, $this->store ) )->notify();
+
+        $this->assertCount( 1, $GLOBALS['flywp_test_requests'] );
+        $this->assertStringEndsWith( '/site-api/static-change', $GLOBALS['flywp_test_requests'][0]['url'] );
+        $this->assertSame( 'Bearer site_key_1_test', $GLOBALS['flywp_test_requests'][0]['args']['headers']['Authorization'] );
+        $this->assertFalse( $GLOBALS['flywp_test_requests'][0]['args']['blocking'] );
     }
 
     public function test_saving_a_published_post_records_its_url_one_time() {
@@ -219,6 +258,65 @@ class ChangeLogTest extends TestCase {
         }
 
         $this->assertSame( $expected, $this->store->summary() );
+    }
+
+    /**
+     * @dataProvider upgrades
+     *
+     * @param array       $extra     Data of the upgrader hook.
+     * @param string|null $kind      Row kind, or null for no row.
+     * @param string|bool $installed Plugin that the upgrader installed.
+     */
+    public function test_only_a_theme_or_wordpress_update_is_a_global_change( array $extra, $kind, $installed = false ) {
+        $GLOBALS['flywp_test_active_plugins'] = [ 'seo/seo.php', 'flywp/flywp.php' ];
+
+        $upgrader = new class( $installed ) {
+            private $plugin;
+
+            public function __construct( $plugin ) {
+                $this->plugin = $plugin;
+            }
+
+            public function plugin_info() {
+                return $this->plugin;
+            }
+        };
+
+        $this->log->on_upgrade( $upgrader, $extra );
+
+        $this->assertSame( null === $kind ? [] : [ $kind ], array_column( $this->store->summary(), 0 ) );
+    }
+
+    public function test_the_upgrade_hook_accepts_other_callers() {
+        $this->log->on_upgrade( null, [ 'type' => 'plugin', 'action' => 'install' ] );
+        $this->assertSame( [], $this->store->summary() );
+
+        $this->log->on_upgrade( new \stdClass() );
+        $this->assertSame( [ 'global' ], array_column( $this->store->summary(), 0 ) );
+    }
+
+    public function test_a_new_link_of_a_term_with_many_posts_is_a_global_change() {
+        $this->wp->add_term( 10, 'category', 'news', 201 );
+        $this->log->on_edit_terms( 10, 'category' );
+        $this->wp->add_term( 10, 'category', 'press', 201 );
+        $this->log->on_edited_term( 10, 10, 'category' );
+
+        $this->assertSame( [ 'global' ], array_column( $this->store->summary(), 0 ) );
+    }
+
+    public static function upgrades() {
+        return [
+            'theme'                      => [ [ 'type' => 'theme', 'action' => 'update' ], 'global' ],
+            'wordpress'                  => [ [ 'type' => 'core', 'action' => 'update' ], 'global' ],
+            'translation'                => [ [ 'type' => 'translation', 'action' => 'update' ], 'notice' ],
+            'one plugin'                 => [ [ 'type' => 'plugin', 'action' => 'update', 'plugin' => 'seo/seo.php' ], 'notice' ],
+            'plugins with this plugin'   => [ [ 'type' => 'plugin', 'action' => 'update', 'plugins' => [ 'flywp/flywp.php', 'seo/seo.php' ] ], 'notice' ],
+            'this plugin'                => [ [ 'type' => 'plugin', 'action' => 'update', 'plugins' => [ 'flywp/flywp.php' ] ], null ],
+            'this plugin, installed'     => [ [ 'type' => 'plugin', 'action' => 'install' ], null, 'flywp/flywp.php' ],
+            'plugins that are off'       => [ [ 'type' => 'plugin', 'action' => 'update', 'plugins' => [ 'new/new.php' ] ], null ],
+            'new plugin'                 => [ [ 'type' => 'plugin', 'action' => 'install' ], null, 'new/new.php' ],
+            'upload replaces the plugin' => [ [ 'type' => 'plugin', 'action' => 'install' ], 'notice', 'seo/seo.php' ],
+        ];
     }
 
     /**
