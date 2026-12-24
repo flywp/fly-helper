@@ -52,6 +52,11 @@ class SubmissionsTest extends TestCase {
         $this->assertSame( $valid, $this->verify( $nonce, 'contact', $life ) );
     }
 
+    public function test_the_address_of_the_home_page_has_no_file_name() {
+        $this->assertSame( '/blog/?sent=1', Submissions::without_file_name( '/blog/index.php?sent=1' ) );
+        $this->assertSame( '/index.php/contact/?a=/index.php', Submissions::without_file_name( '/index.php/contact/?a=/index.php' ) );
+    }
+
     public function test_a_nonce_of_another_action_changes_nothing() {
         $_POST = [ 'security' => $this->nonce( 'contact', 7 * 86400 ) ];
 

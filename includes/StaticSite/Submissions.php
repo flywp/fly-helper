@@ -31,6 +31,11 @@ class Submissions {
     const LOCATION_HEADER = 'X-FlyWP-Location';
 
     /**
+     * Query argument of a comment. The script sends it to the home page.
+     */
+    const COMMENT_ARG = 'flywp_comment';
+
+    /**
      * How old a nonce of the copy can be.
      */
     const NONCE_MAX_AGE = 31536000;
@@ -188,13 +193,59 @@ class Submissions {
         add_filter( 'nonce_life', [ $this, 'nonce_life' ], PHP_INT_MAX, 2 );
         add_filter( 'allowed_redirect_hosts', [ $this, 'allow_static_host' ] );
 
+        // The script adds the file name to the address of the home page. Plugins use this address in their answers.
+        if ( isset( $_SERVER['REQUEST_URI'] ) ) {
+            $_SERVER['REQUEST_URI'] = self::without_file_name( $_SERVER['REQUEST_URI'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only the file name is removed.
+        }
+
         // Some form handlers send the visitor back to the referrer. WordPress ignores a referrer of another domain.
         if ( isset( $_SERVER['HTTP_REFERER'] ) ) {
             $_SERVER['HTTP_REFERER'] = $this->to_home( $_SERVER['HTTP_REFERER'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only the domain changes.
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the comment form has no nonce.
+        if ( isset( $_GET[ self::COMMENT_ARG ] ) ) {
+            $this->receive_comment();
+        }
+
         header_register_callback( [ $this, 'on_send_headers' ] );
         ob_start( [ $this, 'on_output' ] );
+    }
+
+    /**
+     * @param string $address Path and query.
+     *
+     * @return string
+     */
+    public static function without_file_name( $address ) {
+        return preg_replace( '~^([^?]*/)index\.php(?=\?|$)~', '$1', $address );
+    }
+
+    /**
+     * Handle this request as a comment.
+     *
+     * - The browser asks before it sends the comment (preflight). wp-comments-post.php refuses that question before it
+     *   loads WordPress and this plugin, so the script cannot send the comment there.
+     * - WordPress sets $pagenow before it loads the plugins, and spam plugins read it or the address of the request.
+     *
+     * @return void
+     */
+    private function receive_comment() {
+        $path = (string) wp_parse_url( site_url( '/wp-comments-post.php' ), PHP_URL_PATH );
+
+        // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- the request is a comment.
+        $GLOBALS['pagenow']     = 'wp-comments-post.php';
+        $_SERVER['REQUEST_URI'] = $path;
+        $_SERVER['SCRIPT_NAME'] = $path;
+        $_SERVER['PHP_SELF']    = $path;
+
+        add_action(
+            'wp_loaded',
+            function () {
+                require ABSPATH . 'wp-comments-post.php';
+            },
+            PHP_INT_MAX
+        );
     }
 
     /**
