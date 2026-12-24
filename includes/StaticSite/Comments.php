@@ -3,14 +3,12 @@
 namespace FlyWP\StaticSite;
 
 /**
- * Accepts the comments that visitors send from the static copy of this site.
+ * Tells the static copy of this site what happened to a comment of a visitor.
  *
- * - The static copy has no WordPress. A script in the copy sends its comments to this site, from the domain of the copy.
- * - The address is /index.php?flywp_comment=1. The browser asks before it sends the comment (preflight), and
- *   wp-comments-post.php refuses that question before it loads WordPress and this plugin.
+ * - The static copy has no WordPress. A script in the copy sends its comments to wp-comments-post.php of this site,
+ *   from the domain of the copy.
  * - WordPress handles the comment as usual: the moderation, the spam check and the emails.
- * - Only a request with the origin of the copy (option flywp_static_url) and the script header is accepted.
- *   The script header makes a browser ask first, so a page on another domain cannot send it.
+ * - A script of another domain cannot read the answer. Only the copy (option flywp_static_url) gets the CORS header.
  *
  * @since 1.11.0
  */
@@ -22,44 +20,36 @@ class Comments {
     const URL_OPTION = 'flywp_static_url';
 
     /**
-     * The full query string, because a web server that blocks comments compares it too.
+     * Whether WordPress stored the comment.
+     *
+     * @var bool
      */
-    const QUERY = 'flywp_comment=1';
+    private static $stored = false;
 
     /**
-     * Handle the current request when it is a comment of the static copy.
+     * Prepare WordPress when the current request is a comment of the static copy.
      *
      * @return void
      */
     public static function register_hooks() {
-        // phpcs:disable WordPress.Security.ValidatedSanitizedInput -- compared with fixed values only.
-        if ( ! isset( $_SERVER['QUERY_STRING'] ) || $_SERVER['QUERY_STRING'] !== self::QUERY ) {
-            return;
-        }
+        global $pagenow;
 
-        $method     = isset( $_SERVER['REQUEST_METHOD'] ) ? $_SERVER['REQUEST_METHOD'] : '';
-        $origin     = isset( $_SERVER['HTTP_ORIGIN'] ) ? wp_unslash( $_SERVER['HTTP_ORIGIN'] ) : '';
-        $has_header = isset( $_SERVER['HTTP_X_FLYWP_STATIC'] );
-        // phpcs:enable
+        $origin     = isset( $_SERVER['HTTP_ORIGIN'] ) ? wp_unslash( $_SERVER['HTTP_ORIGIN'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- compared with a fixed value only.
         $static_url = rtrim( (string) get_option( self::URL_OPTION ), '/' );
 
-        if ( ! self::is_static_origin( $origin, $static_url ) || ! ( $method === 'OPTIONS' || ( $method === 'POST' && $has_header ) ) ) {
-            status_header( 403 );
-            exit;
+        if ( $pagenow !== 'wp-comments-post.php' || ! self::is_static_origin( $origin, $static_url ) ) {
+            return;
         }
 
         header( 'Access-Control-Allow-Origin: ' . $static_url );
         header( 'Vary: Origin', false );
 
-        if ( $method === 'OPTIONS' ) {
-            status_header( 204 );
-            header( 'Access-Control-Allow-Methods: POST' );
-            header( 'Access-Control-Allow-Headers: X-FlyWP-Static' );
-            header( 'Access-Control-Max-Age: 600' );
-            exit;
-        }
+        // A visitor of the copy is never logged in, also when the browser has a cookie of this site.
+        add_filter( 'determine_current_user', '__return_zero', PHP_INT_MAX );
+        add_action( 'comment_post', [ self::class, 'on_stored' ] );
+        header_register_callback( [ self::class, 'on_send_headers' ] );
 
-        self::receive();
+        self::hide_fields();
     }
 
     /**
@@ -75,36 +65,39 @@ class Comments {
     }
 
     /**
-     * Handle this request as a request to wp-comments-post.php.
+     * Hide the fields until WordPress is ready to read the comment.
      *
-     * WordPress sets $pagenow before it loads the plugins, and spam plugins read it or the address of the request.
+     * The password protection of a site lets this request through. Without this, it would also reach other forms of
+     * the site, for example a login form of a theme.
      *
      * @return void
      */
-    private static function receive() {
-        $path = (string) wp_parse_url( site_url( '/wp-comments-post.php' ), PHP_URL_PATH );
+    public static function hide_fields() {
+        $fields = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WordPress checks the comment.
 
-        // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- the request is a comment.
-        $GLOBALS['pagenow']     = 'wp-comments-post.php';
-        $_SERVER['REQUEST_URI'] = $path;
-        $_SERVER['SCRIPT_NAME'] = $path;
-        $_SERVER['PHP_SELF']    = $path;
-
-        // A visitor of the copy is never logged in, also when the browser has a cookie of this site.
-        add_filter( 'determine_current_user', '__return_zero', PHP_INT_MAX );
-        header_register_callback( [ self::class, 'on_send_headers' ] );
+        $_POST    = [];
+        $_REQUEST = [];
 
         add_action(
             'wp_loaded',
-            function () {
-                require ABSPATH . 'wp-comments-post.php';
+            function () use ( $fields ) {
+                $_POST    = wp_slash( $fields );
+                $_REQUEST = wp_slash( $fields );
             },
             PHP_INT_MAX
         );
     }
 
     /**
-     * WordPress redirects the visitor after it accepted the comment. The script needs only the result.
+     * @return void
+     */
+    public static function on_stored() {
+        self::$stored = true;
+    }
+
+    /**
+     * WordPress redirects the visitor after it stored the comment. A script cannot read a redirect, so it gets 204.
+     * Another redirect means that a plugin stopped the comment.
      *
      * @return void
      */
@@ -112,7 +105,7 @@ class Comments {
         foreach ( headers_list() as $header ) {
             if ( stripos( $header, 'Location:' ) === 0 ) {
                 header_remove( 'Location' );
-                status_header( 204 );
+                status_header( self::$stored ? 204 : 403 );
             }
         }
     }

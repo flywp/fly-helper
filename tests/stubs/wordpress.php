@@ -156,3 +156,9 @@ if ( ! function_exists( 'apply_filters' ) ) {
         return $value;
     }
 }
+
+if ( ! function_exists( 'wp_slash' ) ) {
+    function wp_slash( $value ) {
+        return is_array( $value ) ? array_map( 'wp_slash', $value ) : addslashes( $value );
+    }
+}
