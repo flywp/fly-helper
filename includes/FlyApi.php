@@ -65,6 +65,25 @@ class FlyApi {
     }
 
     /**
+     * Tell FlyWP that the content of the static copy changed. Does not wait for the answer.
+     *
+     * @return void
+     */
+    public function static_change() {
+        wp_remote_post(
+            $this->get_endpoint() . '/static-change',
+            [
+                'headers'  => [
+                    'Authorization' => 'Bearer ' . flywp()->get_key(),
+                    'Accept'        => 'application/json',
+                ],
+                'blocking' => false,
+                'timeout'  => 5,
+            ]
+        );
+    }
+
+    /**
      * Get the API endpoint.
      *
      * @return string

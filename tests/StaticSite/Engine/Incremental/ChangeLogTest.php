@@ -2,10 +2,13 @@
 
 namespace FlyWP\Tests\StaticSite\Engine\Incremental;
 
+use FlyWP\FlyApi;
 use FlyWP\StaticSite\Engine\Incremental\ChangeLog;
 use FlyWP\StaticSite\Engine\Incremental\ChangeSetBuilder;
 use FlyWP\Tests\StaticSite\Engine\Discovery\FakeWordPressGateway;
 use PHPUnit\Framework\TestCase;
+
+require_once dirname( __DIR__, 3 ) . '/stubs/wordpress.php';
 
 class ChangeLogTest extends TestCase {
 
@@ -30,6 +33,42 @@ class ChangeLogTest extends TestCase {
         $this->log   = new ChangeLog( $this->wp, $this->store );
         $this->wp->add_term( 10, 'category', 'news', 12 );
         $this->wp->add_term( 11, 'post_tag', 'php', 3 );
+
+        $GLOBALS['flywp_test_actions'] = [];
+    }
+
+    public function test_a_request_with_changes_tells_flywp_one_time_and_the_next_request_waits() {
+        $GLOBALS['flywp_test_requests']   = [];
+        $GLOBALS['flywp_test_response']   = [];
+        $GLOBALS['flywp_test_transients'] = [];
+        $GLOBALS['flywp_test_plugin']     = new class() {
+            public $flyapi;
+
+            public function __construct() {
+                $this->flyapi = new FlyApi();
+            }
+
+            public function get_key() {
+                return 'site_key_1_test';
+            }
+        };
+        $this->wp->add_post( 5, [ 'slug' => 'hello' ] );
+        $this->wp->add_post( 6, [ 'status' => 'draft' ] );
+
+        $this->log->on_save_post( 6, $this->post_object( 6, 'post-6', 'draft' ) );
+        $this->assertSame( [], $GLOBALS['flywp_test_actions'] );
+
+        $this->log->on_save_post( 5, $this->post_object( 5, 'hello' ) );
+        $this->log->record( 'global', null, null, null, 'switch_theme' );
+        $this->assertCount( 1, $GLOBALS['flywp_test_actions']['shutdown'] );
+
+        call_user_func( $GLOBALS['flywp_test_actions']['shutdown'][0] );
+        ( new ChangeLog( $this->wp, $this->store ) )->notify();
+
+        $this->assertCount( 1, $GLOBALS['flywp_test_requests'] );
+        $this->assertStringEndsWith( '/site-api/static-change', $GLOBALS['flywp_test_requests'][0]['url'] );
+        $this->assertSame( 'Bearer site_key_1_test', $GLOBALS['flywp_test_requests'][0]['args']['headers']['Authorization'] );
+        $this->assertFalse( $GLOBALS['flywp_test_requests'][0]['args']['blocking'] );
     }
 
     public function test_saving_a_published_post_records_its_url_one_time() {

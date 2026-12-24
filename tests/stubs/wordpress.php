@@ -36,6 +36,22 @@ if ( ! function_exists( 'flywp' ) ) {
 
 if ( ! function_exists( 'add_action' ) ) {
     function add_action( $hook, $callback, $priority = 10, $args = 1 ) {
+        $GLOBALS['flywp_test_actions'][ $hook ][] = $callback;
+
+        return true;
+    }
+}
+
+if ( ! function_exists( 'get_transient' ) ) {
+    function get_transient( $name ) {
+        return $GLOBALS['flywp_test_transients'][ $name ] ?? false;
+    }
+}
+
+if ( ! function_exists( 'set_transient' ) ) {
+    function set_transient( $name, $value, $expiration = 0 ) {
+        $GLOBALS['flywp_test_transients'][ $name ] = $value;
+
         return true;
     }
 }

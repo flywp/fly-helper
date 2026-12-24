@@ -89,6 +89,16 @@ class ChangeLog implements ChangeStore {
     const GLOBAL_POST_TYPES = [ 'wp_template', 'wp_template_part', 'wp_global_styles', 'wp_navigation', 'wp_block' ];
 
     /**
+     * Transient that stops a second message to FlyWP for some seconds.
+     */
+    const NOTIFIED_TRANSIENT = 'flywp_static_change_sent';
+
+    /**
+     * FlyWP adds a longer time to this, so a change in the pause is not lost.
+     */
+    const NOTIFY_PAUSE = 10;
+
+    /**
      * Rows recorded in this request, to write each row one time only.
      *
      * @var array<string, bool>
@@ -245,9 +255,28 @@ class ChangeLog implements ChangeStore {
             return false;
         }
 
+        // One message for each request, after all its changes are in the table.
+        if ( ! $this->recorded ) {
+            add_action( 'shutdown', [ $this, 'notify' ] );
+        }
+
         $this->recorded[ $key ] = true;
 
         return true;
+    }
+
+    /**
+     * Tell FlyWP that the content changed. FlyWP starts a deploy after the wait time that the user set.
+     *
+     * @return void
+     */
+    public function notify() {
+        if ( get_transient( self::NOTIFIED_TRANSIENT ) ) {
+            return;
+        }
+
+        set_transient( self::NOTIFIED_TRANSIENT, 1, self::NOTIFY_PAUSE );
+        flywp()->flyapi->static_change();
     }
 
     /**
