@@ -17,7 +17,8 @@ use FlyWP\StaticSite\Engine\Discovery\WpGateway;
  * - For each changed post: the permalink, its <!--nextpage--> pages, its comment pages (comment changes),
  *   and all pages of its lists (terms, posts page, author, year, month, or the post type archive).
  * - For any change: the home page, the main and comments feeds, and the sitemaps.
- * - A list with more than MAX_LIST_PAGES pages forces a full build ("large_list").
+ * - A longer list gets its first MAX_LIST_PAGES pages and its last page only ("large_list" in ChangeSet::$outdated). A new post moves
+ *   one post from the last of these pages to the next page, which stays old until a full build.
  * - Known limit: other pages that show a post (Latest Posts block, related posts, widgets with new posts)
  *   are not rebuilt. The "Full rebuild" button covers this.
  *
@@ -31,7 +32,7 @@ class ChangeSetBuilder {
     const BATCH_SIZE = 500;
 
     /**
-     * Highest page count of one list in an incremental build.
+     * Pages of one list in an incremental build.
      */
     const MAX_LIST_PAGES = 50;
 
@@ -72,16 +73,11 @@ class ChangeSetBuilder {
     private $lists = [];
 
     /**
-     * @var bool
-     */
-    private $large_list = false;
-
-    /**
-     * The first list with more than MAX_LIST_PAGES pages.
+     * Reasons for old pages after the build, as keys.
      *
-     * @var array{url:string, pages:int}|null
+     * @var array<string, bool>
      */
-    private $largest_list_cause = null;
+    private $outdated = [];
 
     /**
      * Cached counts, by key.
@@ -124,12 +120,10 @@ class ChangeSetBuilder {
             return $set;
         }
 
-        $this->urls       = [];
-        $this->deleted    = [];
-        $this->lists      = [];
-        $this->large_list = false;
-
-        $this->largest_list_cause = null;
+        $this->urls     = [];
+        $this->deleted  = [];
+        $this->lists    = [];
+        $this->outdated = [];
 
         $posts         = [];
         $terms         = [];
@@ -150,7 +144,9 @@ class ChangeSetBuilder {
                     self::add_to( $this->deleted, $url );
                 }
 
-                if ( 'list' === $row['kind'] ) {
+                if ( 'notice' === $row['kind'] ) {
+                    $this->outdated[ $row['reason'] ] = true;
+                } elseif ( 'list' === $row['kind'] ) {
                     $list_rows[] = [ $row['object_type'], $object_id, $url ];
                 } elseif ( 'post' === $row['object_type'] ) {
                     self::add_to( $posts[ $object_id ], $url );
@@ -178,14 +174,8 @@ class ChangeSetBuilder {
             $this->expand_list( $list[0], $list[1], $list[2] );
         }
 
-        if ( $this->large_list ) {
-            $set->full_reason = 'large_list';
-            $set->full_cause  = array_merge( [ 'reason' => 'large_list' ], (array) $this->largest_list_cause );
-
-            return $set;
-        }
-
         $origin            = new OriginUrl( $this->wp->home_url(), $this->origin_url );
+        $set->outdated     = array_keys( $this->outdated );
         $set->urls         = self::rebase( $origin, array_keys( $this->urls ) );
         $set->deleted_urls = array_values( array_diff( self::rebase( $origin, array_keys( $this->deleted ) ), $set->urls ) );
 
@@ -341,7 +331,7 @@ class ChangeSetBuilder {
     }
 
     /**
-     * Add all pages of a list. Counts come from the current data.
+     * Add the pages of a list. Counts come from the current data.
      *
      * @param string      $type term, blog, user, date or archive.
      * @param int|null    $id   Term ID, user ID, or year (YYYY) or month (YYYYMM).
@@ -388,25 +378,21 @@ class ChangeSetBuilder {
 
         $pages = Pagination::page_count( $item_count, $this->wp->option( 'posts_per_page' ) );
 
-        if ( $pages > self::MAX_LIST_PAGES ) {
-            if ( ! $this->large_list ) {
-                $this->largest_list_cause = [
-                    'url'   => $link,
-                    'pages' => $pages,
-                ];
-            }
-
-            $this->large_list = true;
-
-            return;
-        }
-
         $this->lists[ $link ] = $pages;
 
         self::add_to( $this->urls, $link );
 
-        foreach ( Pagination::urls( $this->wp, $link, $item_count ) as $page ) {
-            self::add_to( $this->urls, $page->url );
+        if ( $pages > self::MAX_LIST_PAGES ) {
+            $this->outdated['large_list'] = true;
+
+            // A shorter list: the last page must not link to a page that is gone.
+            self::add_to( $this->urls, $this->wp->paged_url( $link, $pages ) );
+        }
+
+        $last_page = min( $pages, self::MAX_LIST_PAGES );
+
+        for ( $page = 2; $page <= $last_page; $page++ ) {
+            self::add_to( $this->urls, $this->wp->paged_url( $link, $page ) );
         }
     }
 

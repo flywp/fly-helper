@@ -90,18 +90,31 @@ class ChangeSetBuilderTest extends TestCase {
         $this->assertContains( [ 'url' => 'https://wp.test/category/news/', 'pages' => 5 ], $set->lists );
     }
 
-    public function test_list_with_more_than_fifty_pages_forces_full_build() {
-        $this->wp->add_term( 10, 'category', 'news', 501 );
+    public function test_long_list_rebuilds_its_first_pages_only() {
+        $this->wp->add_term( 10, 'category', 'news', 521 );
         $this->wp->add_post( 5, [ 'terms' => [ 10 ] ] );
         $this->store->add( 'url', 'post', 5, 'https://wp.test/post-5/' );
 
         $set = $this->builder()->build( 0 );
 
-        $this->assertSame( 'large_list', $set->full_reason );
-        $this->assertSame( 'large_list', $set->full_cause['reason'] );
-        $this->assertStringContainsString( 'news', $set->full_cause['url'] );
-        $this->assertGreaterThan( 50, $set->full_cause['pages'] );
-        $this->assertSame( [], $set->urls );
+        $this->assertNull( $set->full_reason );
+        $this->assertSame( [ 'large_list' ], $set->outdated );
+        $this->assertContains( 'https://wp.test/post-5/', $set->urls );
+        $this->assertContains( 'https://wp.test/category/news/page/50/', $set->urls );
+        $this->assertNotContains( 'https://wp.test/category/news/page/51/', $set->urls );
+        $this->assertContains( 'https://wp.test/category/news/page/53/', $set->urls );
+        // The full count: the engine deletes the pages after it.
+        $this->assertContains( [ 'url' => 'https://wp.test/category/news/', 'pages' => 53 ], $set->lists );
+    }
+
+    public function test_plugin_update_is_a_notice_and_no_full_build() {
+        $this->store->add( 'notice', null, null, null, 'plugin_update' );
+
+        $set = $this->builder()->build( 0 );
+
+        $this->assertNull( $set->full_reason );
+        $this->assertSame( [ 'plugin_update' ], $set->outdated );
+        $this->assertContains( 'https://wp.test/', $set->urls );
     }
 
     public function test_root_files_are_in_each_incremental_set() {

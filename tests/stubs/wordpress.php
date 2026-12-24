@@ -162,3 +162,9 @@ if ( ! function_exists( 'wp_slash' ) ) {
         return is_array( $value ) ? array_map( 'wp_slash', $value ) : addslashes( $value );
     }
 }
+
+if ( ! function_exists( 'is_plugin_active' ) ) {
+    function is_plugin_active( $plugin ) {
+        return in_array( $plugin, $GLOBALS['flywp_test_active_plugins'] ?? [], true );
+    }
+}

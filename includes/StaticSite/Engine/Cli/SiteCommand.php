@@ -190,6 +190,7 @@ class SiteCommand extends JsonCommand {
             $change_set    = [
                 'full_reason'  => $set->full_reason,
                 'full_cause'   => $set->full_cause,
+                'outdated'     => $set->outdated,
                 'urls'         => $set->urls,
                 'deleted_urls' => $set->deleted_urls,
                 'lists'        => $set->lists,
