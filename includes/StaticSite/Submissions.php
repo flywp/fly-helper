@@ -31,9 +31,9 @@ class Submissions {
     const LOCATION_HEADER = 'X-FlyWP-Location';
 
     /**
-     * Query argument of a comment. The script sends it to the home page.
+     * Query string of a comment. The script sends it to the home page.
      */
-    const COMMENT_ARG = 'flywp_comment';
+    const COMMENT_QUERY = 'flywp_comment=1';
 
     /**
      * How old a nonce of the copy can be.
@@ -203,8 +203,8 @@ class Submissions {
             $_SERVER['HTTP_REFERER'] = $this->to_home( $_SERVER['HTTP_REFERER'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only the domain changes.
         }
 
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- the comment form has no nonce.
-        if ( isset( $_GET[ self::COMMENT_ARG ] ) ) {
+        // The full query string, because a web server that blocks comments compares it too.
+        if ( isset( $_SERVER['QUERY_STRING'] ) && $_SERVER['QUERY_STRING'] === self::COMMENT_QUERY ) {
             $this->receive_comment();
         }
 
