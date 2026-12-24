@@ -156,9 +156,3 @@ if ( ! function_exists( 'apply_filters' ) ) {
         return $value;
     }
 }
-
-if ( ! function_exists( 'wp_hash' ) ) {
-    function wp_hash( $data, $scheme = 'auth' ) {
-        return hash_hmac( 'md5', $data, 'salt-' . $scheme );
-    }
-}

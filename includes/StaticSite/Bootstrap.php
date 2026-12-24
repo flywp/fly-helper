@@ -13,7 +13,7 @@ use WP_CLI;
  * - register_cli(): the WP-CLI commands `flywp static site` and `flywp static changes clear`. It runs also
  *   when no FLYWP_API_KEY is set.
  * - The constructor (site with an API key): records content changes when the option flywp_static_enabled is 1, and
- *   accepts the forms of the static copy when the option flywp_static_url has its URL.
+ *   accepts the comments of the static copy when the option flywp_static_url has its URL.
  * - The change log table: installed on plugin activation, and on a version change in wp-admin, REST requests
  *   and WP-CLI. Never on a normal front-end request.
  *
@@ -31,7 +31,7 @@ class Bootstrap {
      */
     public function __construct() {
         ChangeLog::register_hooks();
-        Submissions::register_hooks();
+        Comments::register_hooks();
 
         add_action( 'admin_init', [ self::class, 'maybe_install' ] );
         add_action( 'rest_api_init', [ self::class, 'maybe_install' ] );
